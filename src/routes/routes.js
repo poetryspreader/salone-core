@@ -7,6 +7,7 @@ import { getWorkers } from "../components/workers/getWorkers.js";
 import { createWorker } from "../components/workers/createWorker.js";
 import { editWorker } from "../components/workers/editWorker.js";
 import { deleteWorker } from "../components/workers/deleteWorker.js";
+import { restoreWorker } from "../components/workers/restoreWorker.js";
 
 import { createTips } from "../components/tips/createTips.js";
 
@@ -34,6 +35,7 @@ router.patch("/workers/:id", checkAuth, (req, res, next) => {
 }, editWorker);
 
 router.delete("/workers/:id", checkAuth, deleteWorker);
+router.post("/workers/:id/restore", checkAuth, restoreWorker);
 
 // TIPS
 // router.get("/tips", listShifts);

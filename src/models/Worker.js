@@ -12,6 +12,11 @@ const workerSchema = new mongoose.Schema({
     baseCoefficient: {
         type: Number,
         default: 0.5
+    },
+    // false = в архиве: скрыт из списков, но остаётся в истории графика
+    active: {
+        type: Boolean,
+        default: true
     }
 });
 export const Worker = mongoose.model("Worker", workerSchema);

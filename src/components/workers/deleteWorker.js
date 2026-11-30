@@ -1,11 +1,16 @@
-
 import { Worker } from "../../models/Worker.js";
 
+// "Удаление" = перенос в архив (active: false).
+// Запись остаётся в базе, чтобы не ломались ссылки из графика и истории.
 export async function deleteWorker(req, res) {
     try {
         const { id } = req.params;
 
-        const worker = await Worker.findByIdAndDelete(id);
+        const worker = await Worker.findByIdAndUpdate(
+            id,
+            { $set: { active: false } },
+            { new: true }
+        );
 
         if (!worker) {
             return res.status(404).json({
@@ -14,7 +19,7 @@ export async function deleteWorker(req, res) {
         }
 
         res.status(200).json({
-            message: "Worker successfully deleted",
+            message: "Worker archived",
             worker
         });
 
@@ -22,7 +27,7 @@ export async function deleteWorker(req, res) {
         console.error(error);
 
         res.status(500).json({
-            message: "Failed to delete worker"
+            message: "Failed to archive worker"
         });
     }
 }

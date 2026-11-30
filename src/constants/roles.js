@@ -9,5 +9,6 @@ export const ROLES = [
     "somelier",
     "runner",
     "hostess",
-    "helper"
+    "helper",
+    "shibui"
 ]
