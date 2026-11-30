@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ROLES } from "../constants/roles.js";
 
 // WORKER MODEL
 const workerSchema = new mongoose.Schema({
@@ -6,24 +7,7 @@ const workerSchema = new mongoose.Schema({
     surname: { type: String, required: true },
     role: {
         type: String,
-        enum: [
-            "manager",
-            "bar manager",
-            "barback",
-            "bartender",
-            "half-bartender",
-            "waiter",
-            "half-waiter",
-            "somelier",
-            "runner",
-            "hostess",
-            "helper"
-        ]
-    },
-    coefficientType: {
-        type: String,
-        enum: ["fixed", "manual"],
-        default: "manual"
+        enum: ROLES
     },
     baseCoefficient: {
         type: Number,

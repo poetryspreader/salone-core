@@ -5,6 +5,8 @@ const router = express.Router();
 
 import { getWorkers } from "../components/workers/getWorkers.js";
 import { createWorker } from "../components/workers/createWorker.js";
+import { editWorker } from "../components/workers/editWorker.js";
+import { deleteWorker } from "../components/workers/deleteWorker.js";
 
 import { createTips } from "../components/tips/createTips.js";
 
@@ -17,6 +19,7 @@ import { checkAuth } from "../middleware/checkAuth.js";
 
 import { transcribeVoice } from "../components/voice/transcribeVoice.js";
 
+import { ROLES } from "../constants/roles.js";
 
 // LOGIN
 router.post("/login", login);
@@ -24,6 +27,13 @@ router.post("/login", login);
 // WORKERS
 router.get("/workers", checkAuth, getWorkers);
 router.post("/workers", checkAuth, createWorker);
+
+router.patch("/workers/:id", checkAuth, (req, res, next) => {
+    console.log("ROUTE MATCHED");
+    next();
+}, editWorker);
+
+router.delete("/workers/:id", checkAuth, deleteWorker);
 
 // TIPS
 // router.get("/tips", listShifts);
@@ -55,5 +65,9 @@ router.post(
     upload.single("audio"),
     transcribeVoice
 );
+
+router.get("/roles", checkAuth, (req, res) => {
+    res.json(ROLES);
+});
 
 export default router;

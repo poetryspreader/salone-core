@@ -2,13 +2,12 @@ import { Worker } from "../../models/Worker.js";
 
 export async function createWorker(req, res) {
     try {
-        const { name, surname, role, coefficientType, baseCoefficient } = req.body;
+        const { name, surname, role, baseCoefficient } = req.body;
 
         const worker = await Worker.create({
             name,
             surname,
             role,
-            coefficientType,
             baseCoefficient
         });
 
