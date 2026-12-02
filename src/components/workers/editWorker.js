@@ -6,7 +6,7 @@ export async function editWorker(req, res) {
     console.log("ID:", req.params.id);
     try {
         const { id } = req.params;
-        const { name, surname, role, baseCoefficient } = req.body;
+        const { name, surname, role, baseCoefficient, scheduling } = req.body;
 
         const updates = {};
 
@@ -14,6 +14,13 @@ export async function editWorker(req, res) {
         if (surname !== undefined) updates.surname = surname;
         if (role !== undefined) updates.role = role;
         if (baseCoefficient !== undefined) updates.baseCoefficient = baseCoefficient;
+        // настройки для генератора графика заменяются целиком
+        if (scheduling !== undefined) {
+            if (scheduling !== null && typeof scheduling !== "object") {
+                return res.status(400).json({ message: "scheduling must be an object" });
+            }
+            updates.scheduling = scheduling;
+        }
 
         const worker = await Worker.findByIdAndUpdate(
             id,
@@ -33,6 +40,10 @@ export async function editWorker(req, res) {
         res.status(200).json(worker);
 
     } catch (error) {
+        if (error?.name === "ValidationError" || error?.name === "CastError") {
+            return res.status(400).json({ message: error.message });
+        }
+
         console.error(error);
 
         res.status(500).json({
