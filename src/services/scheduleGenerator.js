@@ -81,6 +81,7 @@ function toProfile(worker) {
 function fitsGroup(p, group) {
     switch (group) {
         case "opener": return (p.isWaiter || p.isManager) && p.canOpen;
+        case "admin": return p.isManager || (p.isWaiter && p.canBeSenior);
         case "manager": return p.isManager;
         case "waiter": return p.isWaiter;
         case "runner": return p.isRunner;
@@ -295,57 +296,129 @@ export function generateSchedule({ from, to, workers, entries, dayInfo, norms, r
             opener = first?.p ?? null;
         }
 
-        // 2–3. Один менеджер в день: приходит к 12 (настройка) и остаётся до закрытия.
-        // До его прихода зал работает без админа. В Пт/Сб это закрывающий из списка.
-        const explicitManager = norm.slots.some((s) => s.group === "manager");
+        // 2–3. Админ: менеджер или старший официант, должен прийти не позже adminTo (обычно 12).
+        // Генератор ставит одного как можно позже — он остаётся до закрытия.
+        // Пт/Сб — в идеале менеджеры (сначала закрывающие из списка), старший — только если некому.
         if (opener?.isManager) {
             // открывает менеджер → к 10 нужен ещё один официант
             open.push({ group: "waiter", start: 10 });
         }
 
-        const hasDayManager = info?.gmAdmin || present().some(({ p, e }) => p.isManager && staysTillClose(shiftKind(e.start)));
-        if (!explicitManager && !hasDayManager) {
-            const friSat = dayType === "friday" || dayType === "saturday";
-            let manager = null;
-            let start = rules.managerAfterWaiterOpener;
+        // старшие, которые в этот день админят (они не считаются официантами вечером)
+        const adminWaiters = new Set(
+            present().filter(({ p, e }) => p.isWaiter && e.senior).map(({ p }) => p.id)
+        );
+        // старший может админить (вместо менеджера), только если пришёл не раньше adminTo (обычно 12),
+        // чтобы не получалась смена с утра до закрытия с ответственностью админа
+        const seniorAdminFrom = rules.adminTo;
+        const canSeniorAdmin = (x, start) => x.isWaiter && x.canBeSenior && !seniorToday && start >= seniorAdminFrom;
 
-            if (friSat && closers.length) {
-                start = rules.fridaySaturdayCloserStart;
-                manager = pick(date, start, (x) => closers.includes(x.id), {
-                    bias: (x) => countInPeriod(x, isFriSat) * 5
+        // поставить одно место из нормы
+        const fillItem = (item) => {
+            if (item.group === "admin") {
+                // менеджер или старший (жёлтый, не больше одного в день); при равенстве — менеджер
+                const p = pick(date, item.start, (x) => x.isManager || canSeniorAdmin(x, item.start), {
+                    bias: (x) => (x.isManager ? 0 : 12)
                 });
-                if (!manager) {
-                    manager = pick(date, start, (x) => x.isManager);
-                    if (manager) problem(date, `${hhmm(start)}: Friday/Saturday closers can't work — ${manager.name} was used`);
+                if (p) {
+                    const isSenior = !p.isManager;
+                    assign(p, date, item.start, { senior: isSenior });
+                    if (isSenior) {
+                        seniorToday = true;
+                        adminWaiters.add(p.id);
+                    }
+                } else {
+                    problem(date, `${hhmm(item.start)}: no admin (manager or senior) available`);
                 }
-            } else {
-                manager = pick(date, start, (x) => x.isManager);
+                return;
             }
 
-            if (manager) assign(manager, date, start);
-            // если менеджера нет — вечером его заменит старший официант (шаг 5)
-            else problem(date, "no manager available for the day");
-        }
-
-        // 4. Остальные места по норме (официанты, раннеры, менеджеры)
-        for (const item of open.filter((i) => i.group !== "opener").sort((a, b) => a.start - b.start)) {
             const p = pick(date, item.start, (x) => fitsGroup(x, item.group));
             if (p) assign(p, date, item.start);
             else problem(date, `${hhmm(item.start)}: no ${item.group} available`);
+        };
+
+        // утренние админы из нормы (например менеджер к 8 на бизнес-завтрак) — ставим ДО проверки,
+        // чтобы генератор их видел и не добавлял лишнего админа к 12
+        const earlyAdminItems = open
+            .filter((i) => (i.group === "manager" || i.group === "admin") && i.start <= rules.adminTo)
+            .sort((a, b) => a.start - b.start);
+        earlyAdminItems.forEach(fillItem);
+        const restItems = open.filter((i) => !earlyAdminItems.includes(i));
+
+        // админ должен прийти не позже adminTo (с открытия). Если он уже стоит — утро закрыто;
+        // если он утренний (уходит в 18), второго админа к 18 добавит шаг "Вечер".
+        const hasDayAdmin = info?.gmAdmin || present().some(({ p, e }) =>
+            (p.isManager || adminWaiters.has(p.id)) && e.start <= rules.adminTo
+        );
+
+        if (!hasDayAdmin) {
+            // сами ставим одного админа как можно позже, чтобы он остался до закрытия: 12, 11, 10
+            const adminTimes = [rules.adminTo, rules.adminTo - 1, rules.adminTo - 2].filter((h) => h >= 10);
+
+            const tryPick = (filter, times, bias) => {
+                for (const t of times) {
+                    const p = pick(date, t, (x) => filter(x, t), { bias });
+                    if (p) return { p, start: t };
+                }
+                return null;
+            };
+            const seniorFilter = (x, t) => canSeniorAdmin(x, t);
+            const friSat = dayType === "friday" || dayType === "saturday";
+            let chosen = null;
+
+            if (friSat) {
+                const friSatBias = (x) => countInPeriod(x, isFriSat) * 5;
+                if (closers.length) {
+                    chosen = tryPick((x) => closers.includes(x.id), [rules.fridaySaturdayCloserStart], friSatBias);
+                }
+                if (!chosen) chosen = tryPick((x) => x.isManager, adminTimes, friSatBias);
+                if (chosen && closers.length && !closers.includes(chosen.p.id)) {
+                    problem(date, `closing managers can't work — ${chosen.p.name} is the admin`);
+                }
+                if (!chosen) {
+                    chosen = tryPick(seniorFilter, adminTimes);
+                    if (chosen) problem(date, `no manager available — senior ${chosen.p.name} is the admin`);
+                }
+            } else {
+                // в обычный день — менеджер или старший; у менеджеров обычно меньше смен,
+                // поэтому они выбираются первыми, а старшие подхватывают, когда менеджеры на выходных
+                // при равенстве — менеджер (старший получает небольшой штраф)
+                chosen = tryPick((x, t) => x.isManager || seniorFilter(x, t), adminTimes, (x) => (x.isManager ? 0 : 12));
+            }
+
+            if (chosen) {
+                const isSenior = !chosen.p.isManager;
+                assign(chosen.p, date, chosen.start, { senior: isSenior });
+                if (isSenior) {
+                    seniorToday = true;
+                    adminWaiters.add(chosen.p.id);
+                }
+            } else {
+                problem(date, "no admin for the day (manager or senior)");
+            }
         }
+
+        // 4. Остальные места по норме (официанты, раннеры, вечерние админы)
+        restItems
+            .filter((i) => i.group !== "opener")
+            .sort((a, b) => a.start - b.start)
+            .forEach(fillItem);
 
         // 5. Вечер: должно остаться N менеджеров и M официантов
         const staying = () => present().filter(({ e }) => staysTillClose(shiftKind(e.start)));
 
-        let needManagers = (norm.evening?.manager ?? 0) - staying().filter(({ p }) => p.isManager).length;
-        let adminWaiterId = null;
+        let needManagers = (norm.evening?.manager ?? 0) -
+            staying().filter(({ p }) => p.isManager || adminWaiters.has(p.id)).length;
 
         while (needManagers > 0) {
             // сначала — старший из тех, кто и так остаётся
-            const seniorStaying = staying().find(({ p, e }) => p.isWaiter && (e.senior || (p.canBeSenior && !seniorToday && e.generated)));
-            if (seniorStaying && adminWaiterId === null) {
+            const seniorStaying = staying().find(({ p, e }) =>
+                p.isWaiter && (e.senior || (e.generated && canSeniorAdmin(p, e.start)))
+            );
+            if (seniorStaying && !adminWaiters.has(seniorStaying.p.id)) {
                 markSenior(seniorStaying.e);
-                adminWaiterId = seniorStaying.p.id;
+                adminWaiters.add(seniorStaying.p.id);
                 needManagers--;
                 continue;
             }
@@ -358,7 +431,7 @@ export function generateSchedule({ from, to, workers, entries, dayInfo, norms, r
                 if (senior) {
                     assign(senior, date, 18, { senior: true });
                     seniorToday = true;
-                    adminWaiterId = senior.id;
+                    adminWaiters.add(senior.id);
                 } else {
                     problem(date, "evening: no manager or senior waiter available");
                 }
@@ -377,7 +450,7 @@ export function generateSchedule({ from, to, workers, entries, dayInfo, norms, r
             if (first.length === 1 && first[0].e.generated) first[0].e.opensAlone = true;
         };
 
-        const stayingWaiters = () => staying().filter(({ p }) => p.isWaiter && p.id !== adminWaiterId).length;
+        const stayingWaiters = () => staying().filter(({ p }) => p.isWaiter && !adminWaiters.has(p.id)).length;
         const needWaiters = norm.evening?.waiter ?? 0;
         while (stayingWaiters() < needWaiters) {
             const p = pick(date, 18, (x) => x.isWaiter);

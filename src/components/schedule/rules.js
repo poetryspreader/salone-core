@@ -37,7 +37,16 @@ export async function saveRules(req, res) {
 
         const doc = await ScheduleRules.findOneAndUpdate(
             { key: "main" },
-            { $set: { key: "main", ...updates } },
+            {
+                $set: { key: "main", ...updates },
+                // убранные из настроек поля — чистим из базы при сохранении
+                $unset: {
+                    morningEndsAt: "",
+                    adminFrom: "",
+                    managerAfterWaiterOpener: "",
+                    managerAfterSeniorOpener: ""
+                }
+            },
             { upsert: true, new: true, runValidators: true }
         );
 

@@ -7,9 +7,7 @@ const scheduleRulesSchema = new mongoose.Schema({
     daysOffAfterSeries: { type: Number, min: 0, max: 7 },
     noMorningAfterClosing: { type: Boolean },
     openerRestPrevDay: { type: Boolean },
-    morningEndsAt: { type: Number, min: 0, max: 24 },
-    managerAfterWaiterOpener: { type: Number, min: 0, max: 23 },
-    managerAfterSeniorOpener: { type: Number, min: 0, max: 23 },
+    adminTo: { type: Number, min: 0, max: 23 },
     fridaySaturdayClosers: [{ type: mongoose.Schema.Types.ObjectId, ref: "Worker" }],
     fridaySaturdayCloserStart: { type: Number, min: 0, max: 23 }
 });
